@@ -1,0 +1,21 @@
+# Python & virtual environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Captured personal media & temp recording artifacts
+captures/
+*.vid.mp4
+*.stab.mp4
+*.aud.wav
+*.trf
+*.log
+debug_ui_preview.png
+
+# Credentials & local sync state (never commit)
+drive_token.json
+drive_state.json
+rclone.conf
+.env

@@ -1,0 +1,11 @@
+# Raspberry Pi 5 Retro Camera dependencies
+# Note: Create venv with --system-site-packages on Raspberry Pi OS so
+# apt-installed picamera2 / libcamera / gpiod / spidev bindings remain accessible.
+st7735>=1.0.0
+gpiodevice>=0.1.0
+Pillow>=10.0.0
+numpy>=1.24.0
+gpiozero>=2.0
+lgpio>=0.2.2.0
+spidev>=3.5
+requests>=2.31.0
