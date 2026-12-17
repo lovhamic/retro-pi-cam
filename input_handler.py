@@ -84,7 +84,14 @@ class InputHandler:
             ]
             for pin, action in mappings:
                 btn = Button(pin, pull_up=True, bounce_time=config.BUTTON_BOUNCE_TIME)
-                btn.when_pressed = lambda act=action: self._events.put(act)
+
+                def _make_handler(act: str, p: int):
+                    def _cb() -> None:
+                        print(f"[InputHandler] GPIO{p} -> {act}")
+                        self._events.put(act)
+                    return _cb
+
+                btn.when_pressed = _make_handler(action, pin)
                 self._buttons.append(btn)
 
             self._gallery_held = False

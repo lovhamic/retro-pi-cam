@@ -87,7 +87,7 @@ BUTTON_SHUTTER_PIN = 17        # GPIO17 (Physical Pin 11)
 BUTTON_NEXT_PRESET_PIN = 27    # GPIO27 (Physical Pin 13)
 BUTTON_PREV_PRESET_PIN = 22    # GPIO22 (Physical Pin 15)
 BUTTON_GALLERY_PIN = 23        # GPIO23 (Physical Pin 16)
-BUTTON_BOUNCE_TIME = 0.08
+BUTTON_BOUNCE_TIME = 0.015     # 15ms hardware debounce (prevents swallowing quick taps)
 SHUTTER_HOLD_TIME = 0.6        # Seconds to hold shutter button to start video recording
 GALLERY_HOLD_TIME = 0.6        # Seconds to hold gallery button to open video settings
 
