@@ -224,9 +224,9 @@ class CameraManager:
                 finally:
                     req.release()
             if self._main_format == "YUV420":
-                import cv2  # type: ignore
+                import av  # type: ignore
 
-                return cv2.cvtColor(main, cv2.COLOR_YUV2RGB_I420)
+                return av.VideoFrame.from_ndarray(main, format="yuv420p").to_ndarray(format="rgb24")
             return main
 
         if self.backend == "opencv" and self._cv_cap is not None and self._cv2 is not None:
