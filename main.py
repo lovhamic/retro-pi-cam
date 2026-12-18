@@ -22,6 +22,7 @@ import config
 from camera_manager import CameraManager, _center_crop_and_resize
 from display_manager import DisplayManager
 from drive_uploader import DriveUploader
+from frame_engine import FrameEngine
 from input_handler import InputHandler
 from preset_engine import Preset, PresetEngine
 from ui_renderer import UIRenderer, UIState
@@ -285,6 +286,7 @@ class RetroCameraApp:
         config.CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
 
         self.preset_engine = PresetEngine()
+        self.frame_engine = FrameEngine()
         self.camera = CameraManager()
         self.display = DisplayManager(enable_hdmi=enable_hdmi)
         self.renderer = UIRenderer()
@@ -305,6 +307,7 @@ class RetroCameraApp:
         self._video_fps = config.DEFAULT_VIDEO_FPS
         self._video_filter = config.DEFAULT_VIDEO_FILTER
         self._video_stab = config.DEFAULT_VIDEO_STABILIZATION
+        self._frames_enabled = config.DEFAULT_FRAMES_ENABLED
         self._stabilizing = False
         self._stab_thread: Optional[threading.Thread] = None
 
@@ -366,7 +369,23 @@ class RetroCameraApp:
             video_filter=self._video_filter,
             video_stab=self._video_stab,
             is_stabilizing=self._stabilizing,
+            frames_enabled=self._frames_enabled,
+            frames_count=self.frame_engine.count,
         )
+
+    @staticmethod
+    def _fit_gallery_thumb(rgb: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+        """Cover-fit landscape captures and contain-fit portrait framed captures for gallery."""
+        h, w = rgb.shape[:2]
+        tw, th = size
+        if h <= w:
+            return _center_crop_and_resize(rgb, size)
+        scale = min(tw / w, th / h)
+        rw, rh = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
+        resized = Image.fromarray(rgb, mode="RGB").resize((rw, rh), Image.Resampling.BILINEAR)
+        canvas = Image.new("RGB", (tw, th), config.COLOR_CANVAS)
+        canvas.paste(resized, ((tw - rw) // 2, (th - rh) // 2))
+        return np.asarray(canvas, dtype=np.uint8)
 
     def _load_gallery_thumbnail(self) -> np.ndarray:
         if self._last_gallery_thumb is not None:
@@ -375,7 +394,7 @@ class RetroCameraApp:
             try:
                 with Image.open(self._last_capture_path) as img:
                     rgb = np.asarray(img.convert("RGB"), dtype=np.uint8)
-                self._last_gallery_thumb = _center_crop_and_resize(rgb, config.VIEWFINDER_SIZE)
+                self._last_gallery_thumb = self._fit_gallery_thumb(rgb, config.VIEWFINDER_SIZE)
                 return self._last_gallery_thumb
             except Exception:
                 pass
@@ -393,6 +412,7 @@ class RetroCameraApp:
         now = time.monotonic()
         self._flash_until = now + config.SHUTTER_FLASH_DURATION
         preset = self.active_preset
+        apply_frame = self._frames_enabled and self.frame_engine.has_frames
 
         def _worker() -> None:
             try:
@@ -411,17 +431,39 @@ class RetroCameraApp:
                     format="JPEG",
                     quality=config.CAPTURE_JPEG_QUALITY,
                 )
-                self._last_capture_path = out_path
-                self._last_gallery_thumb = _center_crop_and_resize(
-                    filtered_full,
+                print(f"[Capture] Saved original {out_path.name}")
+                if self.uploader is not None:
+                    self.uploader.notify_capture(out_path)
+
+                display_rgb = filtered_full
+                display_path = out_path
+                badge_text = "SAVED"
+
+                if apply_frame:
+                    framed_res = self.frame_engine.apply_random_frame(filtered_full)
+                    if framed_res is not None:
+                        framed_rgb, frame_name = framed_res
+                        framed_path = config.CAPTURES_DIR / f"IMG_{stamp}_{safe_name}_framed.jpg"
+                        Image.fromarray(framed_rgb, mode="RGB").save(
+                            framed_path,
+                            format="JPEG",
+                            quality=config.CAPTURE_JPEG_QUALITY,
+                        )
+                        display_rgb = framed_rgb
+                        display_path = framed_path
+                        badge_text = "FRAMED"
+                        print(f"[Capture] Saved framed {framed_path.name} (frame={frame_name})")
+                        if self.uploader is not None:
+                            self.uploader.notify_capture(framed_path)
+
+                self._last_capture_path = display_path
+                self._last_gallery_thumb = self._fit_gallery_thumb(
+                    display_rgb,
                     config.VIEWFINDER_SIZE,
                 )
                 self._shots_taken += 1
-                self._badge_text = "SAVED"
+                self._badge_text = badge_text
                 self._saved_until = time.monotonic() + config.SAVED_BADGE_DURATION
-                print(f"[Capture] Saved {out_path.name}")
-                if self.uploader is not None:
-                    self.uploader.notify_capture(out_path)
             except Exception as exc:
                 print(f"[Capture] Failed: {exc}")
             finally:
@@ -462,6 +504,8 @@ class RetroCameraApp:
             self._video_filter = not self._video_filter
         elif self._video_menu_row == 3:
             self._video_stab = not self._video_stab
+        elif self._video_menu_row == 4:
+            self._frames_enabled = not self._frames_enabled
 
     def _start_recording(self) -> None:
         if self._recorder is not None or self._gallery_mode or self._video_menu_mode:
@@ -576,9 +620,9 @@ class RetroCameraApp:
 
         if self._video_menu_mode:
             if action == "next_preset":
-                self._video_menu_row = (self._video_menu_row + 1) % 4
+                self._video_menu_row = (self._video_menu_row + 1) % 5
             elif action == "prev_preset":
-                self._video_menu_row = (self._video_menu_row - 1) % 4
+                self._video_menu_row = (self._video_menu_row - 1) % 5
             elif action == "shutter":
                 self._cycle_video_menu_value()
             elif action == "toggle_gallery":
@@ -657,7 +701,8 @@ class RetroCameraApp:
             f"[RetroPiCam] Loaded {len(self.preset_engine.presets)} presets: "
             + ", ".join(p.name for p in self.preset_engine.presets)
         )
-        print("[RetroPiCam] Controls: SPACE/ENTER=Capture | v/Hold Shutter=Video | s/Hold Gallery=Video Setup | LEFT/RIGHT(a/d)=Preset | m=HUD | t=Grid | g=Gallery | q=Quit")
+        print(f"[RetroPiCam] Loaded {self.frame_engine.count} frames from {config.FRAMES_DIR}")
+        print("[RetroPiCam] Controls: SPACE/ENTER=Capture | v/Hold Shutter=Video | s/Hold Gallery=Setup | LEFT/RIGHT(a/d)=Preset | m=HUD | t=Grid | g=Gallery | q=Quit")
 
         # Boot splash (1.2s)
         splash = self.renderer.render_boot_splash()

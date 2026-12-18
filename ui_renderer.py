@@ -34,6 +34,8 @@ class UIState:
     video_filter: bool = config.DEFAULT_VIDEO_FILTER
     video_stab: bool = config.DEFAULT_VIDEO_STABILIZATION
     is_stabilizing: bool = False
+    frames_enabled: bool = config.DEFAULT_FRAMES_ENABLED
+    frames_count: int = 0
 
 
 def _load_font(path, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -163,17 +165,18 @@ class UIRenderer:
         return img
 
     def _draw_video_menu(self, draw: ImageDraw.ImageDraw, state: UIState) -> None:
-        """Draw crisp minimal white Video Settings card inside the 152x92 viewfinder."""
+        """Draw crisp minimal white Setup card inside the 152x92 viewfinder."""
         draw.rectangle([self.vf_x0, self.vf_y0, self.vf_x1, self.vf_y1], fill=config.COLOR_WHITE)
         rows = [
             ("QUALITY", state.video_quality),
             ("FPS", f"{state.video_fps}"),
             ("FILTER", "ON" if state.video_filter else "OFF"),
             ("STAB", "ON" if state.video_stab else "OFF"),
+            ("FRAMES", "ON" if state.frames_enabled else "OFF"),
         ]
-        row_h = 15
+        row_h = 13
         gap = 2
-        start_y = self.vf_y0 + 5
+        start_y = self.vf_y0 + 3
         for idx, (key_label, val_label) in enumerate(rows):
             ry0 = start_y + idx * (row_h + gap)
             ry1 = ry0 + row_h
@@ -182,7 +185,7 @@ class UIRenderer:
             selected = idx == state.video_menu_row
             if selected:
                 draw.rectangle([rx0, ry0, rx1, ry1], fill=config.COLOR_INK)
-                draw.rectangle([rx0 + 3, ry0 + 5, rx0 + 6, ry0 + 9], fill=config.COLOR_ACCENT)
+                draw.rectangle([rx0 + 3, ry0 + 4, rx0 + 6, ry0 + 8], fill=config.COLOR_ACCENT)
                 fg_key = config.COLOR_WHITE
                 fg_val = config.COLOR_WHITE
             else:
@@ -190,11 +193,18 @@ class UIRenderer:
                 fg_key = config.COLOR_INK
                 fg_val = config.COLOR_INK
 
-            draw.text((rx0 + 10, ry0 + 3), key_label, font=self.font_bold, fill=fg_key)
+            draw.text((rx0 + 10, ry0 + 2), key_label, font=self.font_bold, fill=fg_key)
             vw = draw.textlength(val_label, font=self.font_bold)
-            draw.text((rx1 - vw - 8, ry0 + 3), val_label, font=self.font_bold, fill=fg_val)
+            draw.text((rx1 - vw - 8, ry0 + 2), val_label, font=self.font_bold, fill=fg_val)
 
-        if not state.video_filter:
+        if state.video_menu_row == 4:
+            if state.frames_enabled:
+                note = f"ORIG+FRAME ({state.frames_count})"
+                note_col = config.COLOR_ACCENT
+            else:
+                note = f"FRAMES OFF ({state.frames_count})"
+                note_col = config.COLOR_MUTED
+        elif not state.video_filter:
             note = "FAST H264" + (" + EIS" if state.video_stab else " (NO LUT)")
             note_col = config.COLOR_ACCENT
         elif state.video_quality == "1080P":
@@ -204,7 +214,7 @@ class UIRenderer:
             note = f"LUT {state.video_quality}" + (" + EIS" if state.video_stab else " (~20FPS)")
             note_col = config.COLOR_MUTED
         nw = draw.textlength(note, font=self.font_sm)
-        draw.text((self.vf_x0 + (config.VIEWFINDER_SIZE[0] - nw) / 2, self.vf_y1 - 12), note, font=self.font_sm, fill=note_col)
+        draw.text((self.vf_x0 + (config.VIEWFINDER_SIZE[0] - nw) / 2, self.vf_y1 - 11), note, font=self.font_sm, fill=note_col)
 
     def _draw_rec_pill(self, draw: ImageDraw.ImageDraw, elapsed: float) -> None:
         """Draw a tiny crisp REC pill inside the top-left of the viewfinder."""
@@ -220,7 +230,7 @@ class UIRenderer:
         draw.line([0, config.TOP_BAR_HEIGHT - 1, self.width - 1, config.TOP_BAR_HEIGHT - 1], fill=config.COLOR_INK)
 
         if state.video_menu_mode:
-            draw.text((4, 3), "VIDEO SETUP", font=self.font_bold, fill=config.COLOR_INK)
+            draw.text((4, 3), "SETUP", font=self.font_bold, fill=config.COLOR_INK)
             right_text = "G:DONE"
             rw = draw.textlength(right_text, font=self.font_sm)
             draw.text((self.width - rw - 4, 3), right_text, font=self.font_sm, fill=config.COLOR_ACCENT)

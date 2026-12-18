@@ -9,6 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = BASE_DIR / "assets"
 FONTS_DIR = ASSETS_DIR / "fonts"
 PRESETS_DIR = BASE_DIR / "presets"
+FRAMES_DIR = BASE_DIR / "frames"
 CAPTURES_DIR = BASE_DIR / "captures"
 DEBUG_PREVIEW_PATH = BASE_DIR / "debug_ui_preview.png"
 
@@ -120,4 +121,5 @@ PRESET_PILL_DURATION = 0.40
 # ---------------------------------------------------------------------------
 DEFAULT_DATE_STAMP = True          # Burn 'YY MM DD onto saved full-res captures
 DEFAULT_SHOW_GRID = False          # Toggleable rule-of-thirds micro-dots
+DEFAULT_FRAMES_ENABLED = False     # Save original + randomly framed photo when ON
 SHOT_COUNTER_MAX = 999             # Simulated roll capacity display
