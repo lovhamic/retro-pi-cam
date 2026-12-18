@@ -8,9 +8,10 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Deque, Dict, List, Optional
 
 import requests
 
@@ -52,6 +53,7 @@ class DriveUploader:
         self._stop = False
         self._state: Dict[str, object] = self._load_state()
         self._active_paths: set[str] = set()
+        self._priority_names: Deque[str] = deque()
         self._access_token: Optional[str] = None
         self._token_expiry: float = 0.0
         self._thread: Optional[threading.Thread] = None
@@ -93,6 +95,9 @@ class DriveUploader:
     def notify_capture(self, path: Path) -> None:
         """Wake uploader immediately after a photo or video is finalized."""
         self.mark_active_file(path, active=False)
+        with self._lock:
+            if path.name not in self._priority_names:
+                self._priority_names.append(path.name)
         self._wakeup.set()
 
     def _detect_backend(self) -> Optional[str]:
@@ -138,6 +143,7 @@ class DriveUploader:
         candidates = sorted(
             (p for p in self.captures_dir.iterdir() if _is_final_media_file(p)),
             key=lambda p: p.stat().st_mtime,
+            reverse=True,
         )
         pending: List[Path] = []
         for path in candidates:
@@ -155,6 +161,21 @@ class DriveUploader:
             pending.append(path)
         return pending
 
+    def _next_pending_file(self) -> Optional[Path]:
+        """Return newest/priority pending file so fresh shots upload ahead of backlog."""
+        pending = self._pending_files()
+        if not pending:
+            with self._lock:
+                self._priority_names.clear()
+            return None
+        by_name = {p.name: p for p in pending}
+        with self._lock:
+            while self._priority_names:
+                name = self._priority_names.popleft()
+                if name in by_name:
+                    return by_name[name]
+        return pending[0]
+
     def _upload_via_rclone(self, file_path: Path) -> bool:
         cmd = [
             "rclone",
@@ -163,17 +184,21 @@ class DriveUploader:
             f"{self.rclone_remote}:{file_path.name}",
             "--drive-root-folder-id",
             self.folder_id,
+            "--no-traverse",
             "--contimeout",
             "10s",
             "--timeout",
-            "60s",
+            "45s",
             "--retries",
             "1",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180.0, check=False)
-        if res.returncode == 0:
-            return True
-        err = (res.stderr or res.stdout).strip()
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=90.0, check=False)
+            if res.returncode == 0:
+                return True
+            err = (res.stderr or res.stdout).strip()
+        except Exception as exc:
+            err = str(exc)
         print(f"[DriveUploader] rclone upload deferred ({file_path.name}): {err}")
         return False
 
@@ -255,9 +280,9 @@ class DriveUploader:
             if backend is None:
                 continue
 
-            pending = self._pending_files()
-            for file_path in pending:
-                if self._stop:
+            while not self._stop:
+                file_path = self._next_pending_file()
+                if file_path is None:
                     break
                 try:
                     size = file_path.stat().st_size
