@@ -80,21 +80,46 @@ class InputHandler:
             shutter_btn.when_released = _on_shutter_release
             self._buttons.append(shutter_btn)
 
-            mappings = [
-                (config.BUTTON_NEXT_PRESET_PIN, "next_preset"),
-                (config.BUTTON_PREV_PRESET_PIN, "prev_preset"),
-            ]
-            for pin, action in mappings:
-                btn = Button(pin, pull_up=True, bounce_time=config.BUTTON_BOUNCE_TIME)
+            self._next_held = False
+            next_btn = Button(
+                config.BUTTON_NEXT_PRESET_PIN,
+                pull_up=True,
+                bounce_time=config.BUTTON_BOUNCE_TIME,
+                hold_time=config.GALLERY_HOLD_TIME,
+                hold_repeat=False,
+            )
 
-                def _make_handler(act: str, p: int):
-                    def _cb() -> None:
-                        print(f"[InputHandler] GPIO{p} -> {act}")
-                        self._events.put(act)
-                    return _cb
+            def _on_next_press() -> None:
+                self._next_held = False
 
-                btn.when_pressed = _make_handler(action, pin)
-                self._buttons.append(btn)
+            def _on_next_hold() -> None:
+                self._next_held = True
+                print(f"[InputHandler] GPIO{config.BUTTON_NEXT_PRESET_PIN} -> open_frame_picker")
+                self._events.put("open_frame_picker")
+
+            def _on_next_release() -> None:
+                if not self._next_held:
+                    print(f"[InputHandler] GPIO{config.BUTTON_NEXT_PRESET_PIN} -> next_preset")
+                    self._events.put("next_preset")
+                self._next_held = False
+
+            next_btn.when_pressed = _on_next_press
+            next_btn.when_held = _on_next_hold
+            next_btn.when_released = _on_next_release
+            self._buttons.append(next_btn)
+
+            prev_btn = Button(
+                config.BUTTON_PREV_PRESET_PIN,
+                pull_up=True,
+                bounce_time=config.BUTTON_BOUNCE_TIME,
+            )
+
+            def _on_prev_press() -> None:
+                print(f"[InputHandler] GPIO{config.BUTTON_PREV_PRESET_PIN} -> prev_preset")
+                self._events.put("prev_preset")
+
+            prev_btn.when_pressed = _on_prev_press
+            self._buttons.append(prev_btn)
 
             self._gallery_held = False
             gallery_btn = Button(
@@ -170,6 +195,8 @@ class InputHandler:
                     self._events.put("toggle_gallery")
                 elif ch in ("s", "S"):
                     self._events.put("toggle_video_menu")
+                elif ch in ("f", "F"):
+                    self._events.put("open_frame_picker")
                 elif ch in ("v", "V"):
                     self._events.put("toggle_record")
                 elif ch in ("q", "Q", "\x03"):

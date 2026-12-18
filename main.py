@@ -308,7 +308,7 @@ class RetroCameraApp:
         self._video_fps = config.DEFAULT_VIDEO_FPS
         self._video_filter = config.DEFAULT_VIDEO_FILTER
         self._video_stab = config.DEFAULT_VIDEO_STABILIZATION
-        self._frame_mode = "random" if config.DEFAULT_FRAMES_ENABLED else "off"
+        self._frame_mode = self.frame_engine.frame_paths[0].name if (config.DEFAULT_FRAMES_ENABLED and self.frame_engine.has_frames) else "off"
         self._frame_select_mode = False
         self._frame_cursor = 0
         self._load_setup_state()
@@ -345,50 +345,46 @@ class RetroCameraApp:
 
     @_frames_enabled.setter
     def _frames_enabled(self, value: bool) -> None:
-        self._frame_mode = "random" if value else "off"
+        if value and self.frame_engine.has_frames:
+            if self._frame_mode == "off":
+                self._frame_mode = self.frame_engine.frame_paths[0].name
+        else:
+            self._frame_mode = "off"
 
     def _frame_options_count(self) -> int:
-        return 2 + self.frame_engine.count
+        return 1 + self.frame_engine.count
 
     def _frame_mode_to_cursor(self) -> int:
         if self._frame_mode == "off":
             return 0
-        if self._frame_mode == "random":
-            return 1
         for idx, path in enumerate(self.frame_engine.frame_paths):
             if path.name == self._frame_mode:
-                return 2 + idx
-        return 1
+                return 1 + idx
+        return 0
 
     def _cursor_to_frame_mode(self, cursor: int) -> str:
-        if cursor <= 0:
+        if cursor <= 0 or not self.frame_engine.frame_paths:
             return "off"
-        if cursor == 1 or not self.frame_engine.frame_paths:
-            return "random"
-        idx = cursor - 2
+        idx = cursor - 1
         if 0 <= idx < len(self.frame_engine.frame_paths):
             return self.frame_engine.frame_paths[idx].name
-        return "random"
+        return "off"
 
     def _label_for_cursor(self, cursor: int) -> str:
-        if cursor <= 0:
+        if cursor <= 0 or not self.frame_engine.frame_paths:
             return "OFF"
-        if cursor == 1 or not self.frame_engine.frame_paths:
-            return "RANDOM"
-        idx = cursor - 2
+        idx = cursor - 1
         if 0 <= idx < len(self.frame_engine.frame_paths):
             return self.frame_engine.label_for(self.frame_engine.frame_paths[idx])
-        return "RANDOM"
+        return "OFF"
 
     def _current_frame_label(self) -> str:
         if self._frame_mode == "off":
             return "OFF"
-        if self._frame_mode == "random":
-            return "RANDOM"
         fp = self.frame_engine.find_by_name(self._frame_mode)
         if fp is not None:
             return self.frame_engine.label_for(fp)
-        return "RANDOM"
+        return "OFF"
 
     def _load_setup_state(self) -> None:
         if not config.SETUP_STATE_PATH.exists():
@@ -408,8 +404,10 @@ class RetroCameraApp:
                 self._video_stab = data["video_stab"]
             if isinstance(data.get("frame_mode"), str):
                 mode = data["frame_mode"]
-                if mode in ("off", "random") or self.frame_engine.find_by_name(mode) is not None:
+                if mode == "off" or self.frame_engine.find_by_name(mode) is not None:
                     self._frame_mode = mode
+                else:
+                    self._frame_mode = "off"
             elif isinstance(data.get("frames_enabled"), bool):
                 self._frames_enabled = data["frames_enabled"]
         except Exception as exc:
@@ -543,29 +541,23 @@ class RetroCameraApp:
                 badge_text = "SAVED"
 
                 if apply_frame:
-                    framed_res = None
-                    if frame_mode != "random":
-                        chosen_path = self.frame_engine.find_by_name(frame_mode)
-                        if chosen_path is not None:
-                            framed_arr = self.frame_engine.apply_frame(filtered_full, chosen_path)
-                            if framed_arr is not None:
-                                framed_res = (framed_arr, chosen_path.name)
-                    if framed_res is None:
-                        framed_res = self.frame_engine.apply_random_frame(filtered_full)
-                    if framed_res is not None:
-                        framed_rgb, frame_name = framed_res
-                        framed_path = config.CAPTURES_DIR / f"IMG_{stamp}_{safe_name}_framed.jpg"
-                        Image.fromarray(framed_rgb, mode="RGB").save(
-                            framed_path,
-                            format="JPEG",
-                            quality=config.CAPTURE_JPEG_QUALITY,
-                        )
-                        display_rgb = framed_rgb
-                        display_path = framed_path
-                        badge_text = "FRAMED"
-                        print(f"[Capture] Saved framed {framed_path.name} (frame={frame_name})")
-                        if self.uploader is not None:
-                            self.uploader.notify_capture(framed_path)
+                    chosen_path = self.frame_engine.find_by_name(frame_mode)
+                    if chosen_path is not None:
+                        framed_rgb = self.frame_engine.apply_frame(filtered_full, chosen_path)
+                        if framed_rgb is not None:
+                            frame_name = chosen_path.name
+                            framed_path = config.CAPTURES_DIR / f"IMG_{stamp}_{safe_name}_framed.jpg"
+                            Image.fromarray(framed_rgb, mode="RGB").save(
+                                framed_path,
+                                format="JPEG",
+                                quality=config.CAPTURE_JPEG_QUALITY,
+                            )
+                            display_rgb = framed_rgb
+                            display_path = framed_path
+                            badge_text = "FRAMED"
+                            print(f"[Capture] Saved framed {framed_path.name} (frame={frame_name})")
+                            if self.uploader is not None:
+                                self.uploader.notify_capture(framed_path)
 
                 self._last_capture_path = display_path
                 self._last_gallery_thumb = self._fit_gallery_thumb(
@@ -724,6 +716,16 @@ class RetroCameraApp:
 
         if action == "quit":
             self._running = False
+            return
+
+        if action == "open_frame_picker":
+            if self._recorder is not None or self._gallery_mode:
+                return
+            self._video_menu_mode = True
+            self._video_menu_row = 0
+            self._frame_select_mode = True
+            self._frame_cursor = self._frame_mode_to_cursor()
+            print(f"[Setup] Opened frame picker (current={self._current_frame_label()})")
             return
 
         if action in ("gallery_hold", "toggle_video_menu"):
@@ -886,8 +888,8 @@ class RetroCameraApp:
             if self._video_menu_mode and self._frame_select_mode:
                 raw_vf = self.camera.get_preview_frame(config.VIEWFINDER_SIZE)
                 filtered_vf = self.active_preset.apply(raw_vf, is_capture=False)
-                if self._frame_cursor >= 2 and (self._frame_cursor - 2) < len(self.frame_engine.frame_paths):
-                    fp = self.frame_engine.frame_paths[self._frame_cursor - 2]
+                if self._frame_cursor >= 1 and (self._frame_cursor - 1) < len(self.frame_engine.frame_paths):
+                    fp = self.frame_engine.frame_paths[self._frame_cursor - 1]
                     framed_vf = self.frame_engine.render_preview_thumbnail(
                         filtered_vf,
                         fp,
@@ -910,7 +912,7 @@ class RetroCameraApp:
                 preset = self.active_preset
                 if need_display and raw_vf is not None:
                     vf_rgb = preset.apply(raw_vf, is_capture=False)
-                    if self._recorder is None and self._frame_mode not in ("off", "random"):
+                    if self._recorder is None and self._frame_mode != "off":
                         fp = self.frame_engine.find_by_name(self._frame_mode)
                         if fp is not None:
                             framed_vf = self.frame_engine.render_preview_thumbnail(

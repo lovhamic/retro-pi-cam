@@ -40,7 +40,7 @@ class UIState:
     frame_select_mode: bool = False
     frame_select_label: str = "OFF"
     frame_select_index: int = 0
-    frame_select_total: int = 2
+    frame_select_total: int = 1
 
 
 def _load_font(path, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -235,8 +235,6 @@ class UIRenderer:
         img.paste(vf_img, (self.vf_x0, self.vf_y0))
         if state.frame_select_label == "OFF":
             pill = "NO FRAME (OFF)"
-        elif state.frame_select_label == "RANDOM":
-            pill = "RANDOM FRAME"
         else:
             pill = state.frame_select_label
         self._draw_badge(draw, pill, center_y=self.vf_y1 - 11)
@@ -256,10 +254,10 @@ class UIRenderer:
 
         if state.frame_select_mode:
             draw.text((4, 3), "PICK FRAME", font=self.font_bold, fill=config.COLOR_INK)
-            if state.frame_select_index <= 1:
-                right_text = state.frame_select_label
+            if state.frame_select_index <= 0:
+                right_text = "OFF"
             else:
-                right_text = f"{state.frame_select_index - 1}/{max(1, state.frame_select_total - 2)}"
+                right_text = f"{state.frame_select_index}/{max(1, state.frame_select_total - 1)}"
             rw = draw.textlength(right_text, font=self.font_sm)
             draw.text((self.width - rw - 4, 3), right_text, font=self.font_sm, fill=config.COLOR_ACCENT)
             return
