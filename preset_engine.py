@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
@@ -369,6 +370,9 @@ class PresetEngine:
                     date_stamp=params.date_stamp,
                 )
             if suffix == ".py":
+                base_str = str(config.BASE_DIR)
+                if base_str not in sys.path:
+                    sys.path.insert(0, base_str)
                 spec = importlib.util.spec_from_file_location(f"retro_preset_{path.stem}", path)
                 if spec is None or spec.loader is None:
                     return None

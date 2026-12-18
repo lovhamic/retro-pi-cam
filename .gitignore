@@ -19,3 +19,6 @@ drive_token.json
 drive_state.json
 rclone.conf
 .env
+
+# Raw x86_64 OBS deb/ddeb packages (ported into obs_effects.py + presets/obs-retro/)
+obs-retro-effects-1.1.1-OBS33-linux/

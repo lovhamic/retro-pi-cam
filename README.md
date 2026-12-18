@@ -19,6 +19,9 @@ The interface uses a crisp paper-white (`#F8F8F6`), carbon-black (`#141414`), an
 ### Full-Resolution Sample Photo (`1920×1080` + Retro Date Stamp)
 ![Sample Capture](docs/images/sample_capture_lut1.jpg)
 
+### Ported OBS Retro Effects (`presets/obs-retro/`)
+![OBS Retro Effects Grid](docs/images/obs_effects_grid.png)
+
 ---
 
 ## Features
@@ -234,6 +237,7 @@ retro-pi-cam/
 ├── display_manager.py    # Async ST7735 SPI driver + HDMI pygame mirror
 ├── ui_renderer.py        # 160x128 minimal white retro UI compositor (Pillow)
 ├── preset_engine.py      # Dynamic .cube / .json / .py scanner & date stamp
+├── obs_effects.py        # Fast NumPy/Pillow ports of 12 OBS Retro Effects
 ├── input_handler.py      # Non-blocking SSH keyboard + GPIO buttons (tap & hold)
 ├── drive_uploader.py     # Silent offline-queued Google Drive background uploader
 ├── setup_drive_sync.sh   # One-command rclone OAuth setup helper
