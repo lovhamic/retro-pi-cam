@@ -41,7 +41,7 @@ CANVAS_WIDTH = 160
 CANVAS_HEIGHT = 128
 
 # Panel calibration (adjust for your specific 1.8" ST7735 module)
-DISPLAY_ROTATION = 90          # Landscape: 90 or 270
+DISPLAY_ROTATION = 270         # Landscape: 90 or 270 (270 for upside-down mount)
 DISPLAY_BGR = False            # Set True if red/blue channels appear swapped on panel
 DISPLAY_INVERT = False         # Set True if colors appear inverted on panel
 DISPLAY_OFFSET_LEFT = 0        # Column offset (e.g. 0 or 2 depending on panel tab)
