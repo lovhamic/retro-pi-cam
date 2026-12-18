@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import queue
 import re
@@ -307,7 +308,10 @@ class RetroCameraApp:
         self._video_fps = config.DEFAULT_VIDEO_FPS
         self._video_filter = config.DEFAULT_VIDEO_FILTER
         self._video_stab = config.DEFAULT_VIDEO_STABILIZATION
-        self._frames_enabled = config.DEFAULT_FRAMES_ENABLED
+        self._frame_mode = "random" if config.DEFAULT_FRAMES_ENABLED else "off"
+        self._frame_select_mode = False
+        self._frame_cursor = 0
+        self._load_setup_state()
         self._stabilizing = False
         self._stab_thread: Optional[threading.Thread] = None
 
@@ -334,6 +338,99 @@ class RetroCameraApp:
             (p for p in config.CAPTURES_DIR.iterdir() if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg"}),
             key=lambda p: p.stat().st_mtime,
         )
+
+    @property
+    def _frames_enabled(self) -> bool:
+        return self._frame_mode != "off" and self.frame_engine.has_frames
+
+    @_frames_enabled.setter
+    def _frames_enabled(self, value: bool) -> None:
+        self._frame_mode = "random" if value else "off"
+
+    def _frame_options_count(self) -> int:
+        return 2 + self.frame_engine.count
+
+    def _frame_mode_to_cursor(self) -> int:
+        if self._frame_mode == "off":
+            return 0
+        if self._frame_mode == "random":
+            return 1
+        for idx, path in enumerate(self.frame_engine.frame_paths):
+            if path.name == self._frame_mode:
+                return 2 + idx
+        return 1
+
+    def _cursor_to_frame_mode(self, cursor: int) -> str:
+        if cursor <= 0:
+            return "off"
+        if cursor == 1 or not self.frame_engine.frame_paths:
+            return "random"
+        idx = cursor - 2
+        if 0 <= idx < len(self.frame_engine.frame_paths):
+            return self.frame_engine.frame_paths[idx].name
+        return "random"
+
+    def _label_for_cursor(self, cursor: int) -> str:
+        if cursor <= 0:
+            return "OFF"
+        if cursor == 1 or not self.frame_engine.frame_paths:
+            return "RANDOM"
+        idx = cursor - 2
+        if 0 <= idx < len(self.frame_engine.frame_paths):
+            return self.frame_engine.label_for(self.frame_engine.frame_paths[idx])
+        return "RANDOM"
+
+    def _current_frame_label(self) -> str:
+        if self._frame_mode == "off":
+            return "OFF"
+        if self._frame_mode == "random":
+            return "RANDOM"
+        fp = self.frame_engine.find_by_name(self._frame_mode)
+        if fp is not None:
+            return self.frame_engine.label_for(fp)
+        return "RANDOM"
+
+    def _load_setup_state(self) -> None:
+        if not config.SETUP_STATE_PATH.exists():
+            return
+        try:
+            with config.SETUP_STATE_PATH.open("r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                return
+            if data.get("video_quality") in config.VIDEO_QUALITY_OPTIONS:
+                self._video_quality = data["video_quality"]
+            if data.get("video_fps") in config.VIDEO_FPS_OPTIONS:
+                self._video_fps = data["video_fps"]
+            if isinstance(data.get("video_filter"), bool):
+                self._video_filter = data["video_filter"]
+            if isinstance(data.get("video_stab"), bool):
+                self._video_stab = data["video_stab"]
+            if isinstance(data.get("frame_mode"), str):
+                mode = data["frame_mode"]
+                if mode in ("off", "random") or self.frame_engine.find_by_name(mode) is not None:
+                    self._frame_mode = mode
+            elif isinstance(data.get("frames_enabled"), bool):
+                self._frames_enabled = data["frames_enabled"]
+        except Exception as exc:
+            print(f"[Setup] Failed to load {config.SETUP_STATE_PATH.name}: {exc}")
+
+    def _save_setup_state(self) -> None:
+        payload = {
+            "video_quality": self._video_quality,
+            "video_fps": self._video_fps,
+            "video_filter": self._video_filter,
+            "video_stab": self._video_stab,
+            "frame_mode": self._frame_mode,
+            "frames_enabled": self._frames_enabled,
+        }
+        tmp = config.SETUP_STATE_PATH.with_suffix(".tmp")
+        try:
+            with tmp.open("w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2)
+            tmp.replace(config.SETUP_STATE_PATH)
+        except Exception as exc:
+            print(f"[Setup] Failed to save {config.SETUP_STATE_PATH.name}: {exc}")
 
     @property
     def active_preset(self) -> Preset:
@@ -371,6 +468,11 @@ class RetroCameraApp:
             is_stabilizing=self._stabilizing,
             frames_enabled=self._frames_enabled,
             frames_count=self.frame_engine.count,
+            frames_label=self._current_frame_label(),
+            frame_select_mode=self._frame_select_mode,
+            frame_select_label=self._label_for_cursor(self._frame_cursor),
+            frame_select_index=self._frame_cursor,
+            frame_select_total=self._frame_options_count(),
         )
 
     @staticmethod
@@ -412,7 +514,8 @@ class RetroCameraApp:
         now = time.monotonic()
         self._flash_until = now + config.SHUTTER_FLASH_DURATION
         preset = self.active_preset
-        apply_frame = self._frames_enabled and self.frame_engine.has_frames
+        frame_mode = self._frame_mode
+        apply_frame = (frame_mode != "off") and self.frame_engine.has_frames
 
         def _worker() -> None:
             try:
@@ -440,7 +543,15 @@ class RetroCameraApp:
                 badge_text = "SAVED"
 
                 if apply_frame:
-                    framed_res = self.frame_engine.apply_random_frame(filtered_full)
+                    framed_res = None
+                    if frame_mode != "random":
+                        chosen_path = self.frame_engine.find_by_name(frame_mode)
+                        if chosen_path is not None:
+                            framed_arr = self.frame_engine.apply_frame(filtered_full, chosen_path)
+                            if framed_arr is not None:
+                                framed_res = (framed_arr, chosen_path.name)
+                    if framed_res is None:
+                        framed_res = self.frame_engine.apply_random_frame(filtered_full)
                     if framed_res is not None:
                         framed_rgb, frame_name = framed_res
                         framed_path = config.CAPTURES_DIR / f"IMG_{stamp}_{safe_name}_framed.jpg"
@@ -505,7 +616,16 @@ class RetroCameraApp:
         elif self._video_menu_row == 3:
             self._video_stab = not self._video_stab
         elif self._video_menu_row == 4:
-            self._frames_enabled = not self._frames_enabled
+            self._frame_select_mode = True
+            self._frame_cursor = self._frame_mode_to_cursor()
+            return
+        self._save_setup_state()
+        print(
+            f"[Setup] quality={self._video_quality} fps={self._video_fps} "
+            f"filter={'ON' if self._video_filter else 'OFF'} "
+            f"stab={'ON' if self._video_stab else 'OFF'} "
+            f"frames={self._current_frame_label()}"
+        )
 
     def _start_recording(self) -> None:
         if self._recorder is not None or self._gallery_mode or self._video_menu_mode:
@@ -610,15 +730,44 @@ class RetroCameraApp:
             if self._recorder is not None:
                 self._stop_recording()
             if self._video_menu_mode:
+                if self._frame_select_mode:
+                    self._frame_mode = self._cursor_to_frame_mode(self._frame_cursor)
+                    self._save_setup_state()
+                    self._frame_select_mode = False
                 self._video_menu_mode = False
                 self._apply_video_stream_settings()
+                self._pill_text = f"FRAME: {self._current_frame_label()}"
+                self._pill_until = now + 0.8
             else:
                 self._gallery_mode = False
                 self._video_menu_mode = True
+                self._frame_select_mode = False
                 self._video_menu_row = 0
+                print(f"[Setup] Opened (frames={self._current_frame_label()})")
             return
 
         if self._video_menu_mode:
+            if self._frame_select_mode:
+                total_frames = self._frame_options_count()
+                if action == "next_preset":
+                    self._frame_cursor = (self._frame_cursor + 1) % total_frames
+                elif action == "prev_preset":
+                    self._frame_cursor = (self._frame_cursor - 1) % total_frames
+                elif action == "shutter":
+                    self._frame_mode = self._cursor_to_frame_mode(self._frame_cursor)
+                    self._save_setup_state()
+                    self._frame_select_mode = False
+                    print(f"[Setup] Selected frame -> {self._current_frame_label()} ({self._frame_mode})")
+                elif action == "toggle_gallery":
+                    self._frame_mode = self._cursor_to_frame_mode(self._frame_cursor)
+                    self._save_setup_state()
+                    self._frame_select_mode = False
+                    self._video_menu_mode = False
+                    self._apply_video_stream_settings()
+                    self._pill_text = f"FRAME: {self._current_frame_label()}"
+                    self._pill_until = now + 0.8
+                return
+
             if action == "next_preset":
                 self._video_menu_row = (self._video_menu_row + 1) % 5
             elif action == "prev_preset":
@@ -628,6 +777,8 @@ class RetroCameraApp:
             elif action == "toggle_gallery":
                 self._video_menu_mode = False
                 self._apply_video_stream_settings()
+                self._pill_text = f"FRAME: {self._current_frame_label()}"
+                self._pill_until = now + 0.8
             return
 
         if action == "toggle_gallery":
@@ -732,7 +883,20 @@ class RetroCameraApp:
             need_display = self._recorder is None or (now_pre - last_display_t) >= 0.10
             vf_rgb: Optional[np.ndarray] = None
 
-            if self._video_menu_mode:
+            if self._video_menu_mode and self._frame_select_mode:
+                if self._frame_cursor >= 2 and (self._frame_cursor - 2) < len(self.frame_engine.frame_paths):
+                    fp = self.frame_engine.frame_paths[self._frame_cursor - 2]
+                    raw_vf = self.camera.get_preview_frame(config.VIEWFINDER_SIZE)
+                    filtered_vf = self.active_preset.apply(raw_vf, is_capture=False)
+                    framed_vf = self.frame_engine.render_preview_thumbnail(
+                        filtered_vf,
+                        fp,
+                        config.VIEWFINDER_SIZE,
+                    )
+                    vf_rgb = framed_vf if framed_vf is not None else filtered_vf
+                else:
+                    vf_rgb = np.zeros((config.VIEWFINDER_SIZE[1], config.VIEWFINDER_SIZE[0], 3), dtype=np.uint8)
+            elif self._video_menu_mode:
                 vf_rgb = np.zeros((config.VIEWFINDER_SIZE[1], config.VIEWFINDER_SIZE[0], 3), dtype=np.uint8)
             elif self._gallery_mode:
                 vf_rgb = self._load_gallery_thumbnail()

@@ -66,10 +66,12 @@ class InputHandler:
 
             def _on_shutter_hold() -> None:
                 self._shutter_held = True
+                print(f"[InputHandler] GPIO{config.BUTTON_SHUTTER_PIN} -> shutter_hold")
                 self._events.put("shutter_hold")
 
             def _on_shutter_release() -> None:
                 if not self._shutter_held:
+                    print(f"[InputHandler] GPIO{config.BUTTON_SHUTTER_PIN} -> shutter")
                     self._events.put("shutter")
                 self._shutter_held = False
 
@@ -108,10 +110,12 @@ class InputHandler:
 
             def _on_gallery_hold() -> None:
                 self._gallery_held = True
+                print(f"[InputHandler] GPIO{config.BUTTON_GALLERY_PIN} -> gallery_hold")
                 self._events.put("gallery_hold")
 
             def _on_gallery_release() -> None:
                 if not self._gallery_held:
+                    print(f"[InputHandler] GPIO{config.BUTTON_GALLERY_PIN} -> toggle_gallery")
                     self._events.put("toggle_gallery")
                 self._gallery_held = False
 

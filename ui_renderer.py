@@ -36,6 +36,11 @@ class UIState:
     is_stabilizing: bool = False
     frames_enabled: bool = config.DEFAULT_FRAMES_ENABLED
     frames_count: int = 0
+    frames_label: str = "OFF"
+    frame_select_mode: bool = False
+    frame_select_label: str = "OFF"
+    frame_select_index: int = 0
+    frame_select_total: int = 2
 
 
 def _load_font(path, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -126,7 +131,9 @@ class UIRenderer:
         vf_w, vf_h = config.VIEWFINDER_SIZE
 
         # 1. Center Viewfinder Frame (152x92)
-        if state.video_menu_mode:
+        if state.frame_select_mode:
+            self._draw_frame_selector(img, draw, viewfinder_rgb, state)
+        elif state.video_menu_mode:
             self._draw_video_menu(draw, state)
         elif state.shutter_flash:
             draw.rectangle([self.vf_x0, self.vf_y0, self.vf_x1, self.vf_y1], fill=config.COLOR_WHITE)
@@ -172,7 +179,7 @@ class UIRenderer:
             ("FPS", f"{state.video_fps}"),
             ("FILTER", "ON" if state.video_filter else "OFF"),
             ("STAB", "ON" if state.video_stab else "OFF"),
-            ("FRAMES", "ON" if state.frames_enabled else "OFF"),
+            ("FRAMES", state.frames_label),
         ]
         row_h = 13
         gap = 2
@@ -194,16 +201,13 @@ class UIRenderer:
                 fg_val = config.COLOR_INK
 
             draw.text((rx0 + 10, ry0 + 2), key_label, font=self.font_bold, fill=fg_key)
-            vw = draw.textlength(val_label, font=self.font_bold)
-            draw.text((rx1 - vw - 8, ry0 + 2), val_label, font=self.font_bold, fill=fg_val)
+            val_fit = _truncate_text(draw, val_label, self.font_bold, 66)
+            vw = draw.textlength(val_fit, font=self.font_bold)
+            draw.text((rx1 - vw - 8, ry0 + 2), val_fit, font=self.font_bold, fill=fg_val)
 
         if state.video_menu_row == 4:
-            if state.frames_enabled:
-                note = f"ORIG+FRAME ({state.frames_count})"
-                note_col = config.COLOR_ACCENT
-            else:
-                note = f"FRAMES OFF ({state.frames_count})"
-                note_col = config.COLOR_MUTED
+            note = f"SHUTTER:SCROLL ({state.frames_count})"
+            note_col = config.COLOR_ACCENT if state.frames_enabled else config.COLOR_MUTED
         elif not state.video_filter:
             note = "FAST H264" + (" + EIS" if state.video_stab else " (NO LUT)")
             note_col = config.COLOR_ACCENT
@@ -215,6 +219,40 @@ class UIRenderer:
             note_col = config.COLOR_MUTED
         nw = draw.textlength(note, font=self.font_sm)
         draw.text((self.vf_x0 + (config.VIEWFINDER_SIZE[0] - nw) / 2, self.vf_y1 - 11), note, font=self.font_sm, fill=note_col)
+
+    def _draw_frame_selector(
+        self,
+        img: Image.Image,
+        draw: ImageDraw.ImageDraw,
+        viewfinder_rgb: np.ndarray,
+        state: UIState,
+    ) -> None:
+        """Render scrollable frame preview selector inside the 152x92 viewfinder."""
+        vf_w, vf_h = config.VIEWFINDER_SIZE
+        if state.frame_select_label in ("OFF", "RANDOM"):
+            draw.rectangle([self.vf_x0, self.vf_y0, self.vf_x1, self.vf_y1], fill=config.COLOR_WHITE)
+            title = "NO FRAME" if state.frame_select_label == "OFF" else "RANDOM FRAME"
+            sub = "ORIGINAL PHOTO ONLY" if state.frame_select_label == "OFF" else "NEW FRAME EACH SHOT"
+            tw = draw.textlength(title, font=self.font_title)
+            sw = draw.textlength(sub, font=self.font_sm)
+            draw.text(
+                (self.vf_x0 + (vf_w - tw) / 2, self.vf_y0 + 28),
+                title,
+                font=self.font_title,
+                fill=config.COLOR_INK if state.frame_select_label == "OFF" else config.COLOR_ACCENT,
+            )
+            draw.text(
+                (self.vf_x0 + (vf_w - sw) / 2, self.vf_y0 + 48),
+                sub,
+                font=self.font_sm,
+                fill=config.COLOR_MUTED,
+            )
+        else:
+            vf_img = Image.fromarray(viewfinder_rgb, mode="RGB")
+            if vf_img.size != (vf_w, vf_h):
+                vf_img = vf_img.resize((vf_w, vf_h), Image.Resampling.BILINEAR)
+            img.paste(vf_img, (self.vf_x0, self.vf_y0))
+            self._draw_badge(draw, state.frame_select_label, center_y=self.vf_y1 - 11)
 
     def _draw_rec_pill(self, draw: ImageDraw.ImageDraw, elapsed: float) -> None:
         """Draw a tiny crisp REC pill inside the top-left of the viewfinder."""
@@ -228,6 +266,16 @@ class UIRenderer:
     def _draw_top_bar(self, draw: ImageDraw.ImageDraw, state: UIState) -> None:
         draw.rectangle([0, 0, self.width - 1, config.TOP_BAR_HEIGHT - 1], fill=config.COLOR_CANVAS)
         draw.line([0, config.TOP_BAR_HEIGHT - 1, self.width - 1, config.TOP_BAR_HEIGHT - 1], fill=config.COLOR_INK)
+
+        if state.frame_select_mode:
+            draw.text((4, 3), "PICK FRAME", font=self.font_bold, fill=config.COLOR_INK)
+            if state.frame_select_index <= 1:
+                right_text = state.frame_select_label
+            else:
+                right_text = f"{state.frame_select_index - 1}/{max(1, state.frame_select_total - 2)}"
+            rw = draw.textlength(right_text, font=self.font_sm)
+            draw.text((self.width - rw - 4, 3), right_text, font=self.font_sm, fill=config.COLOR_ACCENT)
+            return
 
         if state.video_menu_mode:
             draw.text((4, 3), "SETUP", font=self.font_bold, fill=config.COLOR_INK)
@@ -254,13 +302,19 @@ class UIRenderer:
                 draw.ellipse([dot_x, 6, dot_x + 4, 10], fill=config.COLOR_ACCENT)
             draw.text((timer_x, 3), timer_str, font=self.font_bold, fill=config.COLOR_ACCENT)
         else:
-            # Right cluster: tiny red dot + 3-digit shot counter
+            # Right cluster: optional [F] frame indicator + tiny red dot + 3-digit shot counter
             counter_str = f"{max(0, state.shots_remaining):03d}"
             cw = draw.textlength(counter_str, font=self.font_sm)
             counter_x = self.width - cw - 4
             dot_x = counter_x - 8
             draw.ellipse([dot_x, 6, dot_x + 4, 10], fill=config.COLOR_ACCENT)
             draw.text((counter_x, 3), counter_str, font=self.font_sm, fill=config.COLOR_INK)
+            if state.frames_enabled:
+                fx1 = dot_x - 4
+                fx0 = fx1 - 9
+                draw.rectangle([fx0, 3, fx1, 12], fill=config.COLOR_ACCENT)
+                draw.text((fx0 + 2, 3), "F", font=self.font_bold, fill=config.COLOR_WHITE)
+                dot_x = fx0
 
         # Left cluster: active preset name in uppercase, cleanly truncated
         max_name_w = max(40, int(dot_x - 8))
@@ -276,6 +330,12 @@ class UIRenderer:
         draw.text((5, y0 + 4), "<", font=self.font_sm, fill=config.COLOR_INK)
         rw = draw.textlength(">", font=self.font_sm)
         draw.text((self.width - rw - 5, y0 + 4), ">", font=self.font_sm, fill=config.COLOR_INK)
+
+        if state.frame_select_mode:
+            hint = "SELECT:SHUTTER"
+            hw = draw.textlength(hint, font=self.font_sm)
+            draw.text(((self.width - hw) / 2, y0 + 4), hint, font=self.font_sm, fill=config.COLOR_INK)
+            return
 
         if state.video_menu_mode:
             hint = "SET:SHUTTER"

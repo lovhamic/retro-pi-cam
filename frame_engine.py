@@ -15,6 +15,32 @@ import config
 
 _VALID_FRAME_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
+_FRAME_LABELS: Dict[str, str] = {
+    "0aa38a1d287b85b079c8c92f96140b36.jpg": "NOKIA",
+    "0fdeeb205a3e6876b687dcf111f95dcd.jpg": "ARCADE",
+    "5d6f2df240c1b5ba3bc73550c3964552.jpg": "RETRO TV",
+    "a2e326ca98a040d064c62cccee5c66a1.jpg": "WMP RETRO",
+    "ce8e1b7a49486d3d01c369ad9c25f794.jpg": "WMP BLUE",
+    "download (3).png": "GINGHAM",
+    "download (4).png": "STARRY",
+    "download (5).png": "KIKI CAT",
+    "download (6).png": "ROCKSTAR",
+    "download (7).png": "2026 CAM",
+    "download (8).png": "COLLAGE",
+    "download.png": "GRAFFITI",
+    "f5bea664534111d9653990d1fb051c46.jpg": "PIXEL",
+}
+
+
+def get_frame_label(path: Path) -> str:
+    """Return concise human-readable uppercase label for a frame file."""
+    mapped = _FRAME_LABELS.get(path.name.lower())
+    if mapped:
+        return mapped
+    stem = "".join(ch if ch.isalnum() or ch in (" ", "-", "_") else " " for ch in path.stem)
+    cleaned = " ".join(stem.replace("_", " ").split()).upper()
+    return (cleaned[:12] or "FRAME")
+
 
 def _cover_fit_pil(photo_rgb: np.ndarray, target_size: Tuple[int, int]) -> Image.Image:
     """Scale and center-crop RGB array to fill target_size without distortion."""
@@ -151,6 +177,10 @@ class FrameEngine:
         self.frames_dir = Path(frames_dir)
         self._lock = threading.Lock()
         self._cache: Dict[Path, Optional[Tuple[Image.Image, Tuple[int, int, int, int]]]] = {}
+        self._thumb_cache: Dict[
+            Tuple[Path, Tuple[int, int]],
+            Optional[Tuple[Image.Image, Tuple[int, int], Tuple[int, int, int, int]]],
+        ] = {}
         self.frame_paths: List[Path] = self._discover_frames()
 
     def _discover_frames(self) -> List[Path]:
@@ -181,6 +211,17 @@ class FrameEngine:
     def count(self) -> int:
         return len(self.frame_paths)
 
+    def find_by_name(self, filename: Optional[str]) -> Optional[Path]:
+        if not filename:
+            return None
+        for path in self.frame_paths:
+            if path.name == filename:
+                return path
+        return None
+
+    def label_for(self, path: Path) -> str:
+        return get_frame_label(path)
+
     def _get_cutout(self, path: Path) -> Optional[Tuple[Image.Image, Tuple[int, int, int, int]]]:
         with self._lock:
             if path in self._cache:
@@ -190,6 +231,48 @@ class FrameEngine:
         with self._lock:
             self._cache[path] = extracted
         return extracted
+
+    def render_preview_thumbnail(
+        self,
+        vf_rgb: np.ndarray,
+        frame_path: Path,
+        size: Tuple[int, int] = config.VIEWFINDER_SIZE,
+    ) -> Optional[np.ndarray]:
+        """Composite live viewfinder vf_rgb behind a cached mini cutout for Setup scrolling."""
+        key = (frame_path, size)
+        with self._lock:
+            cached = self._thumb_cache.get(key)
+            has_key = key in self._thumb_cache
+
+        if not has_key:
+            cutout = self._get_cutout(frame_path)
+            if cutout is None:
+                cached = None
+            else:
+                frame_rgba, (x0, y0, x1, y1) = cutout
+                fw, fh = frame_rgba.size
+                tw, th = size
+                scale = min(tw / fw, th / fh)
+                nw, nh = max(1, int(round(fw * scale))), max(1, int(round(fh * scale)))
+                ox, oy = (tw - nw) // 2, (th - nh) // 2
+                thumb_rgba = frame_rgba.resize((nw, nh), Image.Resampling.BILINEAR)
+                bx0 = ox + int(round(x0 * scale))
+                by0 = oy + int(round(y0 * scale))
+                bx1 = max(bx0 + 1, ox + int(round(x1 * scale)))
+                by1 = max(by0 + 1, oy + int(round(y1 * scale)))
+                cached = (thumb_rgba, (ox, oy), (bx0, by0, bx1, by1))
+            with self._lock:
+                self._thumb_cache[key] = cached
+
+        if cached is None:
+            return None
+        thumb_rgba, (ox, oy), (bx0, by0, bx1, by1) = cached
+        bw, bh = max(1, bx1 - bx0), max(1, by1 - by0)
+        fitted = _cover_fit_pil(vf_rgb, (bw, bh))
+        canvas = Image.new("RGBA", size, (*config.COLOR_CANVAS, 255))
+        canvas.paste(fitted.convert("RGBA"), (bx0, by0))
+        canvas.paste(thumb_rgba, (ox, oy), thumb_rgba)
+        return np.asarray(canvas.convert("RGB"), dtype=np.uint8)
 
     def apply_frame(self, photo_rgb: np.ndarray, frame_path: Path) -> Optional[np.ndarray]:
         """Composite photo_rgb behind the cutout window of frame_path."""

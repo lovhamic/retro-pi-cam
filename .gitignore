@@ -17,6 +17,7 @@ debug_ui_preview.png
 # Credentials & local sync state (never commit)
 drive_token.json
 drive_state.json
+setup_state.json
 rclone.conf
 .env
 
