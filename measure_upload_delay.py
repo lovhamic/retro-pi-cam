@@ -90,12 +90,14 @@ def main() -> None:
                 up_vals.append(float(up_s))
             if tot_s is not None:
                 tot_vals.append(float(tot_s))
-        rows.append((p.name, size, cap_s, q_s, up_s, tot_s))
+        up_at = str(info.get("uploaded_at", ""))
+        rows.append((p.name, size, cap_s, q_s, up_s, tot_s, up_at))
 
+    rows.sort(key=lambda r: r[6])
     print(f"Captures: total={len(captures)}, uploaded={len(rows)}, pending={len(pending)}")
     if rows:
-        print(f"\nLatest {min(args.latest, len(rows))} uploaded captures:")
-        for name, size, cap_s, q_s, up_s, tot_s in rows[-args.latest :]:
+        print(f"\nLatest {min(args.latest, len(rows))} uploaded captures (by upload time):")
+        for name, size, cap_s, q_s, up_s, tot_s, _ in rows[-args.latest :]:
             kb = size / 1024.0
             if cap_s is not None and q_s is not None and up_s is not None and tot_s is not None:
                 print(
