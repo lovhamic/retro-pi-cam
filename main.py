@@ -510,6 +510,7 @@ class RetroCameraApp:
             self._capture_busy = True
 
         now = time.monotonic()
+        shutter_wall_ts = time.time()
         self._flash_until = now + config.SHUTTER_FLASH_DURATION
         preset = self.active_preset
         frame_mode = self._frame_mode
@@ -534,7 +535,7 @@ class RetroCameraApp:
                 )
                 print(f"[Capture] Saved original {out_path.name}")
                 if self.uploader is not None:
-                    self.uploader.notify_capture(out_path)
+                    self.uploader.notify_capture(out_path, captured_at=shutter_wall_ts)
 
                 display_rgb = filtered_full
                 display_path = out_path
@@ -557,7 +558,7 @@ class RetroCameraApp:
                             badge_text = "FRAMED"
                             print(f"[Capture] Saved framed {framed_path.name} (frame={frame_name})")
                             if self.uploader is not None:
-                                self.uploader.notify_capture(framed_path)
+                                self.uploader.notify_capture(framed_path, captured_at=shutter_wall_ts)
 
                 self._last_capture_path = display_path
                 self._last_gallery_thumb = self._fit_gallery_thumb(
@@ -691,7 +692,7 @@ class RetroCameraApp:
                         pass
                 self._stabilizing = False
                 if self.uploader is not None:
-                    self.uploader.notify_capture(video_path)
+                    self.uploader.notify_capture(video_path, captured_at=time.time())
 
         t = threading.Thread(target=_worker, daemon=True)
         self._stab_thread = t
@@ -703,12 +704,13 @@ class RetroCameraApp:
         recorder = self._recorder
         self._recorder = None
         out_path, frame_count = recorder.stop()
+        stop_wall_ts = time.time()
         self._badge_text = "REC SAVED"
         self._saved_until = time.monotonic() + config.SAVED_BADGE_DURATION
         if self._video_stab and frame_count >= 5:
             self._stabilize_video_async(out_path)
         elif self.uploader is not None:
-            self.uploader.notify_capture(out_path)
+            self.uploader.notify_capture(out_path, captured_at=stop_wall_ts)
 
     def _handle_action(self, action: str) -> None:
         now = time.monotonic()

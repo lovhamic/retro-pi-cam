@@ -22,7 +22,9 @@ DRIVE_RCLONE_REMOTE = "gdrive"
 DRIVE_TOKEN_PATH = BASE_DIR / "drive_token.json"
 DRIVE_STATE_PATH = BASE_DIR / "drive_state.json"
 SETUP_STATE_PATH = BASE_DIR / "setup_state.json"
-DRIVE_RETRY_INTERVAL = 20.0
+DRIVE_RETRY_INTERVAL = 10.0
+DRIVE_RCD_PORT = 5572
+DRIVE_MAX_WORKERS = 2
 
 FONT_REGULAR_PATH = FONTS_DIR / "Silkscreen-Regular.ttf"
 FONT_BOLD_PATH = FONTS_DIR / "Silkscreen-Bold.ttf"
