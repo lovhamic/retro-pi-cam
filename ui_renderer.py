@@ -175,11 +175,11 @@ class UIRenderer:
         """Draw crisp minimal white Setup card inside the 152x92 viewfinder."""
         draw.rectangle([self.vf_x0, self.vf_y0, self.vf_x1, self.vf_y1], fill=config.COLOR_WHITE)
         rows = [
+            ("FRAMES", state.frames_label),
             ("QUALITY", state.video_quality),
             ("FPS", f"{state.video_fps}"),
             ("FILTER", "ON" if state.video_filter else "OFF"),
             ("STAB", "ON" if state.video_stab else "OFF"),
-            ("FRAMES", state.frames_label),
         ]
         row_h = 13
         gap = 2
@@ -205,8 +205,8 @@ class UIRenderer:
             vw = draw.textlength(val_fit, font=self.font_bold)
             draw.text((rx1 - vw - 8, ry0 + 2), val_fit, font=self.font_bold, fill=fg_val)
 
-        if state.video_menu_row == 4:
-            note = f"SHUTTER:SCROLL ({state.frames_count})"
+        if state.video_menu_row == 0:
+            note = f"SHUTTER:LIVE FRAMES ({state.frames_count})"
             note_col = config.COLOR_ACCENT if state.frames_enabled else config.COLOR_MUTED
         elif not state.video_filter:
             note = "FAST H264" + (" + EIS" if state.video_stab else " (NO LUT)")
@@ -227,32 +227,19 @@ class UIRenderer:
         viewfinder_rgb: np.ndarray,
         state: UIState,
     ) -> None:
-        """Render scrollable frame preview selector inside the 152x92 viewfinder."""
+        """Render scrollable frame preview selector directly on the live viewfinder feed."""
         vf_w, vf_h = config.VIEWFINDER_SIZE
-        if state.frame_select_label in ("OFF", "RANDOM"):
-            draw.rectangle([self.vf_x0, self.vf_y0, self.vf_x1, self.vf_y1], fill=config.COLOR_WHITE)
-            title = "NO FRAME" if state.frame_select_label == "OFF" else "RANDOM FRAME"
-            sub = "ORIGINAL PHOTO ONLY" if state.frame_select_label == "OFF" else "NEW FRAME EACH SHOT"
-            tw = draw.textlength(title, font=self.font_title)
-            sw = draw.textlength(sub, font=self.font_sm)
-            draw.text(
-                (self.vf_x0 + (vf_w - tw) / 2, self.vf_y0 + 28),
-                title,
-                font=self.font_title,
-                fill=config.COLOR_INK if state.frame_select_label == "OFF" else config.COLOR_ACCENT,
-            )
-            draw.text(
-                (self.vf_x0 + (vf_w - sw) / 2, self.vf_y0 + 48),
-                sub,
-                font=self.font_sm,
-                fill=config.COLOR_MUTED,
-            )
+        vf_img = Image.fromarray(viewfinder_rgb, mode="RGB")
+        if vf_img.size != (vf_w, vf_h):
+            vf_img = vf_img.resize((vf_w, vf_h), Image.Resampling.BILINEAR)
+        img.paste(vf_img, (self.vf_x0, self.vf_y0))
+        if state.frame_select_label == "OFF":
+            pill = "NO FRAME (OFF)"
+        elif state.frame_select_label == "RANDOM":
+            pill = "RANDOM FRAME"
         else:
-            vf_img = Image.fromarray(viewfinder_rgb, mode="RGB")
-            if vf_img.size != (vf_w, vf_h):
-                vf_img = vf_img.resize((vf_w, vf_h), Image.Resampling.BILINEAR)
-            img.paste(vf_img, (self.vf_x0, self.vf_y0))
-            self._draw_badge(draw, state.frame_select_label, center_y=self.vf_y1 - 11)
+            pill = state.frame_select_label
+        self._draw_badge(draw, pill, center_y=self.vf_y1 - 11)
 
     def _draw_rec_pill(self, draw: ImageDraw.ImageDraw, elapsed: float) -> None:
         """Draw a tiny crisp REC pill inside the top-left of the viewfinder."""

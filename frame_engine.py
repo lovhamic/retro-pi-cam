@@ -58,10 +58,44 @@ def _cover_fit_pil(photo_rgb: np.ndarray, target_size: Tuple[int, int]) -> Image
     return resized.crop((x0, y0, x0 + tw, y0 + th))
 
 
+def _trim_flat_margin(rgba: Image.Image) -> Image.Image:
+    """Trim wide uniform solid outer letterbox margins (e.g., solid grey padding) if present."""
+    arr = np.asarray(rgba, dtype=np.uint8)
+    rgb = arr[..., :3]
+    h, w = rgb.shape[:2]
+    col_span = np.ptp(rgb, axis=0).max(axis=1)
+    row_span = np.ptp(rgb, axis=1).max(axis=1)
+    left = 0
+    while left < w // 3 and int(col_span[left]) < 6:
+        left += 1
+    right = w - 1
+    while right > (2 * w) // 3 and int(col_span[right]) < 6:
+        right -= 1
+    top = 0
+    while top < h // 3 and int(row_span[top]) < 6:
+        top += 1
+    bottom = h - 1
+    while bottom > (2 * h) // 3 and int(row_span[bottom]) < 6:
+        bottom -= 1
+
+    # Only trim if substantial flat padding exists on opposite margins
+    x0 = left if (left > w * 0.08 and (w - 1 - right) > w * 0.08) else 0
+    x1 = (right + 1) if x0 > 0 else w
+    y0 = top if (top > h * 0.08 and (h - 1 - bottom) > h * 0.08) else 0
+    y1 = (bottom + 1) if y0 > 0 else h
+    if (x0, y0, x1, y1) != (0, 0, w, h) and (x1 - x0) >= 64 and (y1 - y0) >= 64:
+        return rgba.crop((x0, y0, x1, y1))
+    return rgba
+
+
 def _extract_cutout_rgba(path: Path) -> Optional[Tuple[Image.Image, Tuple[int, int, int, int]]]:
-    """Load a frame image, auto-cut opaque interior background if needed, and return RGBA + cutout box."""
+    """Load a frame image, orient horizontally, auto-cut interior background, and return RGBA + box."""
     with Image.open(path) as im:
         rgba = im.convert("RGBA")
+
+    if rgba.height / max(1, rgba.width) > 1.15:
+        rgba = rgba.transpose(Image.Transpose.ROTATE_90)
+    rgba = _trim_flat_margin(rgba)
 
     arr = np.asarray(rgba, dtype=np.uint8)
     alpha = arr[..., 3]

@@ -606,19 +606,19 @@ class RetroCameraApp:
 
     def _cycle_video_menu_value(self) -> None:
         if self._video_menu_row == 0:
-            opts = config.VIDEO_QUALITY_OPTIONS
-            self._video_quality = opts[(opts.index(self._video_quality) + 1) % len(opts)]
-        elif self._video_menu_row == 1:
-            opts = config.VIDEO_FPS_OPTIONS
-            self._video_fps = opts[(opts.index(self._video_fps) + 1) % len(opts)]
-        elif self._video_menu_row == 2:
-            self._video_filter = not self._video_filter
-        elif self._video_menu_row == 3:
-            self._video_stab = not self._video_stab
-        elif self._video_menu_row == 4:
             self._frame_select_mode = True
             self._frame_cursor = self._frame_mode_to_cursor()
             return
+        if self._video_menu_row == 1:
+            opts = config.VIDEO_QUALITY_OPTIONS
+            self._video_quality = opts[(opts.index(self._video_quality) + 1) % len(opts)]
+        elif self._video_menu_row == 2:
+            opts = config.VIDEO_FPS_OPTIONS
+            self._video_fps = opts[(opts.index(self._video_fps) + 1) % len(opts)]
+        elif self._video_menu_row == 3:
+            self._video_filter = not self._video_filter
+        elif self._video_menu_row == 4:
+            self._video_stab = not self._video_stab
         self._save_setup_state()
         print(
             f"[Setup] quality={self._video_quality} fps={self._video_fps} "
@@ -757,15 +757,15 @@ class RetroCameraApp:
                     self._frame_mode = self._cursor_to_frame_mode(self._frame_cursor)
                     self._save_setup_state()
                     self._frame_select_mode = False
+                    self._video_menu_mode = False
+                    self._apply_video_stream_settings()
+                    self._pill_text = f"FRAME: {self._current_frame_label()}"
+                    self._pill_until = now + 0.8
                     print(f"[Setup] Selected frame -> {self._current_frame_label()} ({self._frame_mode})")
                 elif action == "toggle_gallery":
                     self._frame_mode = self._cursor_to_frame_mode(self._frame_cursor)
                     self._save_setup_state()
                     self._frame_select_mode = False
-                    self._video_menu_mode = False
-                    self._apply_video_stream_settings()
-                    self._pill_text = f"FRAME: {self._current_frame_label()}"
-                    self._pill_until = now + 0.8
                 return
 
             if action == "next_preset":
@@ -884,10 +884,10 @@ class RetroCameraApp:
             vf_rgb: Optional[np.ndarray] = None
 
             if self._video_menu_mode and self._frame_select_mode:
+                raw_vf = self.camera.get_preview_frame(config.VIEWFINDER_SIZE)
+                filtered_vf = self.active_preset.apply(raw_vf, is_capture=False)
                 if self._frame_cursor >= 2 and (self._frame_cursor - 2) < len(self.frame_engine.frame_paths):
                     fp = self.frame_engine.frame_paths[self._frame_cursor - 2]
-                    raw_vf = self.camera.get_preview_frame(config.VIEWFINDER_SIZE)
-                    filtered_vf = self.active_preset.apply(raw_vf, is_capture=False)
                     framed_vf = self.frame_engine.render_preview_thumbnail(
                         filtered_vf,
                         fp,
@@ -895,7 +895,7 @@ class RetroCameraApp:
                     )
                     vf_rgb = framed_vf if framed_vf is not None else filtered_vf
                 else:
-                    vf_rgb = np.zeros((config.VIEWFINDER_SIZE[1], config.VIEWFINDER_SIZE[0], 3), dtype=np.uint8)
+                    vf_rgb = filtered_vf
             elif self._video_menu_mode:
                 vf_rgb = np.zeros((config.VIEWFINDER_SIZE[1], config.VIEWFINDER_SIZE[0], 3), dtype=np.uint8)
             elif self._gallery_mode:
@@ -910,6 +910,16 @@ class RetroCameraApp:
                 preset = self.active_preset
                 if need_display and raw_vf is not None:
                     vf_rgb = preset.apply(raw_vf, is_capture=False)
+                    if self._recorder is None and self._frame_mode not in ("off", "random"):
+                        fp = self.frame_engine.find_by_name(self._frame_mode)
+                        if fp is not None:
+                            framed_vf = self.frame_engine.render_preview_thumbnail(
+                                vf_rgb,
+                                fp,
+                                config.VIEWFINDER_SIZE,
+                            )
+                            if framed_vf is not None:
+                                vf_rgb = framed_vf
                 if self._recorder is not None and raw_vid is not None:
                     rec_preset = preset if self._effective_video_filter() else None
                     self._recorder.push_frame(raw_vid, rec_preset)
