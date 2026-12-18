@@ -76,6 +76,7 @@ VIEWFINDER_SIZE = (152, 92)    # Centered 152x92 viewfinder in 160x128 canvas
 CAPTURE_JPEG_QUALITY = 95
 TARGET_FPS = 20
 USB_CAMERA_INDEX = 0
+CAMERA_ROTATION = 180          # 0 or 180 (180 for upside-down camera mount)
 ENABLE_AUTOFOCUS = True        # Enable continuous PDAF on supported sensors (e.g. imx708)
 AUTOFOCUS_FAST = False         # True = AfSpeedEnum.Fast, False = AfSpeedEnum.Normal
 

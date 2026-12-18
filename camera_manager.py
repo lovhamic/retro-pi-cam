@@ -63,6 +63,7 @@ class CameraManager:
             cam_config = picam2.create_preview_configuration(
                 main={"size": config.CAPTURE_STREAM_SIZE, "format": "BGR888"},
                 lores={"size": config.PREVIEW_STREAM_SIZE, "format": "BGR888"},
+                transform=self._build_transform(),
                 controls={"FrameRate": float(config.TARGET_FPS)},
                 buffer_count=4,
             )
@@ -73,7 +74,8 @@ class CameraManager:
             af_status = self._configure_autofocus(picam2)
             print(
                 f"[CameraManager] Initialized picamera2 "
-                f"(lores={config.PREVIEW_STREAM_SIZE}, main={config.CAPTURE_STREAM_SIZE}, {af_status})"
+                f"(lores={config.PREVIEW_STREAM_SIZE}, main={config.CAPTURE_STREAM_SIZE}, "
+                f"rot={config.CAMERA_ROTATION}, {af_status})"
             )
             return
         except Exception as exc:
@@ -101,6 +103,14 @@ class CameraManager:
         # 3. Fallback: Synthetic test pattern for headless/SSH verification
         self.backend = "synthetic"
         print("[CameraManager] Using synthetic retro test pattern generator.")
+
+    @staticmethod
+    def _build_transform():
+        from libcamera import Transform  # type: ignore
+
+        if config.CAMERA_ROTATION == 180:
+            return Transform(hflip=1, vflip=1)
+        return Transform()
 
     @staticmethod
     def _configure_autofocus(picam2) -> str:
@@ -186,6 +196,7 @@ class CameraManager:
             cam_config = self._picam2.create_preview_configuration(
                 main={"size": main_size, "format": main_format},
                 lores={"size": config.PREVIEW_STREAM_SIZE, "format": "BGR888"},
+                transform=self._build_transform(),
                 controls={"FrameRate": float(fps)},
                 buffer_count=6 if fps > 30 else 4,
             )
