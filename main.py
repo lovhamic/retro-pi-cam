@@ -929,7 +929,7 @@ class RetroCameraApp:
             if need_display and vf_rgb is not None:
                 now_disp = time.monotonic()
                 canvas = self.renderer.render_frame(vf_rgb, self._build_ui_state(now_disp))
-                self.display.show(canvas, sync_spi=True)
+                self.display.show(canvas, sync_spi=False)
                 last_display_t = now_disp
 
             active_fps = max(config.TARGET_FPS, self._video_fps) if self._recorder is not None else config.TARGET_FPS

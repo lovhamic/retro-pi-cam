@@ -48,7 +48,8 @@ DISPLAY_BGR = False            # Set True if red/blue channels appear swapped on
 DISPLAY_INVERT = False         # Set True if colors appear inverted on panel
 DISPLAY_OFFSET_LEFT = 0        # Column offset (e.g. 0 or 2 depending on panel tab)
 DISPLAY_OFFSET_TOP = 0         # Row offset (e.g. 0 or 1 depending on panel tab)
-SPI_SPEED_HZ = 8_000_000       # 8 MHz SPI clock (reliable over jumper wires)
+SPI_SPEED_HZ = 6_000_000       # 6 MHz SPI clock (cleaner signal integrity over jumper wires)
+DISPLAY_KEEPALIVE_INTERVAL = 3.0  # Seconds between non-flickering SLPOUT/DISPON wake refreshes
 
 # ---------------------------------------------------------------------------
 # HDMI Preview Display Output (pygame on Pi desktop / TV)

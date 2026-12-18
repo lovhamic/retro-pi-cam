@@ -23,3 +23,6 @@ rclone.conf
 
 # Raw x86_64 OBS deb/ddeb packages (ported into obs_effects.py + presets/obs-retro/)
 obs-retro-effects-1.1.1-OBS33-linux/
+
+# Raw INSTA pack (24 .cube LUTs copied cleanly into presets/insta/)
+INSTA/

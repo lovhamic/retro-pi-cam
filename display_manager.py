@@ -106,8 +106,24 @@ def _build_st7735_driver():
 
             self.display_on()
             time.sleep(0.100)
+            self._last_keepalive = time.monotonic()
+
+        def keepalive(self) -> None:
+            """Re-assert wake/display-on/pixel-format registers to self-heal SPI glitches."""
+            self.command(st7735.ST7735_SLPOUT)
+            self.command(st7735.ST7735_INVON if self._invert else st7735.ST7735_INVOFF)
+            self.command(st7735.ST7735_MADCTL)
+            self.data([0xC8 if self._bgr else 0xC0])
+            self.command(st7735.ST7735_COLMOD)
+            self.data([0x05])
+            self.command(st7735.ST7735_NORON)
+            self.display_on()
 
         def display(self, image: Image.Image) -> None:
+            now = time.monotonic()
+            if (now - getattr(self, "_last_keepalive", 0.0)) >= config.DISPLAY_KEEPALIVE_INTERVAL:
+                self.keepalive()
+                self._last_keepalive = now
             self.set_window()
             pb = np.rot90(np.asarray(image.convert("RGB")), self._rotation // 90).astype(np.uint16)
             color = ((pb[:, :, 0] & 0xF8) << 8) | ((pb[:, :, 1] & 0xFC) << 3) | (pb[:, :, 2] >> 3)
@@ -129,6 +145,7 @@ class DisplayManager:
         self._fullscreen = config.HDMI_FULLSCREEN
         self._blit_rect: Optional[Tuple[int, int, int, int]] = None
         self._spi_lock = threading.Lock()
+        self._hw_lock = threading.Lock()
         self._spi_event = threading.Event()
         self._spi_stop = False
         self._pending_spi_image: Optional[Image.Image] = None
@@ -182,6 +199,7 @@ class DisplayManager:
             if (runtime_dir / "wayland-0").exists():
                 os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
         os.environ.setdefault("DISPLAY", ":0")
+        os.environ.setdefault("SDL_VIDEO_ALLOW_SCREENSAVER", "0")
 
         try:
             import pygame  # type: ignore
@@ -263,6 +281,21 @@ class DisplayManager:
                     actions.append("quit")
         return actions
 
+    def _push_spi_frame(self, image: Image.Image) -> None:
+        if self._display is None:
+            return
+        with self._hw_lock:
+            try:
+                self._display.display(image)
+            except Exception as exc:
+                print(f"[DisplayManager] ST7735 write failed ({exc}); resetting panel...")
+                try:
+                    self._display.reset()
+                    self._display._init()
+                    self._display.display(image)
+                except Exception as rec_exc:
+                    print(f"[DisplayManager] ST7735 recovery failed: {rec_exc}")
+
     def _spi_worker(self) -> None:
         while not self._spi_stop:
             self._spi_event.wait(timeout=0.1)
@@ -271,10 +304,7 @@ class DisplayManager:
                 img = self._pending_spi_image
                 self._pending_spi_image = None
             if img is not None and self._display is not None:
-                try:
-                    self._display.display(img)
-                except Exception:
-                    pass
+                self._push_spi_frame(img)
 
     def show(self, image: Image.Image, sync_spi: bool = False) -> None:
         """Push a 160x128 RGB Pillow image to ST7735 and/or HDMI window."""
@@ -285,7 +315,7 @@ class DisplayManager:
 
         if self.hardware_ready and self._display is not None:
             if sync_spi or self._spi_thread is None:
-                self._display.display(image)
+                self._push_spi_frame(image)
             else:
                 with self._spi_lock:
                     self._pending_spi_image = image.copy()
@@ -316,7 +346,8 @@ class DisplayManager:
         if self.hardware_ready and self._display is not None:
             try:
                 blank = Image.new("RGB", (config.CANVAS_WIDTH, config.CANVAS_HEIGHT), config.COLOR_INK)
-                self._display.display(blank)
+                with self._hw_lock:
+                    self._display.display(blank)
             except Exception:
                 pass
         if self.hdmi_ready and self._pygame is not None:
