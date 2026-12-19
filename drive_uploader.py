@@ -202,11 +202,12 @@ class DriveUploader:
                 f"--rc-addr=127.0.0.1:{self.rcd_port}",
                 "--rc-no-auth",
                 "--no-traverse",
+                "--no-check-dest",
                 f"--drive-root-folder-id={self.folder_id}",
                 "--contimeout=10s",
                 "--timeout=45s",
-                "--retries=1",
-                "--low-level-retries=2",
+                "--retries=2",
+                "--low-level-retries=5",
             ]
             try:
                 self._rcd_proc = subprocess.Popen(
@@ -361,12 +362,15 @@ class DriveUploader:
             "--drive-root-folder-id",
             self.folder_id,
             "--no-traverse",
+            "--no-check-dest",
             "--contimeout",
             "10s",
             "--timeout",
             "45s",
             "--retries",
-            "1",
+            "2",
+            "--low-level-retries",
+            "5",
         ]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=90.0, check=False)
